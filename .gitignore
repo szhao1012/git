@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+
+# PyInstaller output and temporary build files
+/build/
+/build_*/
+/dist/
+/*.spec
+
+# IDE and OS files
+/.idea/
+.vscode/
+.DS_Store
+Thumbs.db

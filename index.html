@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="武汉宝车纵剪排刀系统——快速计算边料损耗最小的钢卷纵剪组合。" />
+  <title>武汉宝车纵剪排刀系统</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="company-brand">
+        <img class="company-logo" src="logo.png" alt="武汉宝车新材料科技有限公司 Logo" />
+        <div class="company-name">
+          <strong>武汉宝车新材料科技有限公司</strong>
+          <span>Wuhan Baoche New Materials Technology Co., Ltd</span>
+        </div>
+      </div>
+      <div class="system-status"><i></i> 系统就绪</div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <span class="eyebrow">SMART SLITTING / 智能优化</span>
+        <h2>少一点边料，<br /><em>多一分价值。</em></h2>
+        <p>根据原卷宽度与成品规格，自动搜索利用宽度最大的 10 组排刀方案。</p>
+      </div>
+      <div class="hero-metric">
+        <span>优化目标</span>
+        <strong>MIN</strong>
+        <small>边料损耗</small>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <form class="control-panel" id="optimizerForm" novalidate>
+        <div class="section-heading">
+          <span>01</span>
+          <div><h3>生产参数</h3><p>所有宽度单位均为毫米（mm）</p></div>
+        </div>
+
+        <div class="base-fields">
+          <label class="field">
+            <span>原卷宽度 <b>r<sub>c</sub></b></span>
+            <div class="input-wrap"><input id="coilWidth" type="number" min="0.01" step="0.01" value="1250" required /><small>mm</small></div>
+          </label>
+          <label class="field">
+            <span>规格数量</span>
+            <div class="select-wrap"><select id="specCount"><option value="1">1 种规格</option><option value="2" selected>2 种规格</option><option value="3">3 种规格</option><option value="4">4 种规格</option><option value="5">5 种规格</option><option value="6">6 种规格</option></select></div>
+          </label>
+        </div>
+
+        <div class="spec-labels"><span>成品规格</span><span>宽度</span></div>
+        <div class="spec-list" id="specList"></div>
+        <p class="form-error" id="formError" role="alert"></p>
+        <button class="calculate-btn" type="submit"><span>开始优化计算</span><b>→</b></button>
+        <p class="formula">l<sub>c</sub> = a × x<sub>1</sub> + b × x<sub>2</sub> + c × x<sub>3</sub> + d × x<sub>4</sub> + e × x<sub>5</sub> + f × x<sub>6</sub> ≤ r<sub>c</sub></p>
+      </form>
+
+      <section class="results-panel">
+        <div class="section-heading results-heading">
+          <span>02</span>
+          <div><h3>优化结果</h3><p>按利用宽度 l<sub>c</sub> 从大到小排列</p></div>
+          <div class="result-count"><b id="resultCount">10</b><small>组方案</small></div>
+        </div>
+
+        <div class="coil-preview" id="coilPreview" aria-label="最佳方案排刀示意"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>排名</th><th>排刀组合</th><th>排刀计划</th><th>利用宽度 l<sub>c</sub></th><th>边料</th><th>利用率</th></tr></thead>
+            <tbody id="resultBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+    <footer><span>武汉宝车工业技术</span><span>BAOCHE · PRECISION IN EVERY CUT</span><span>纵剪工艺优化工具</span></footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
