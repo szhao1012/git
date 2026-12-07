@@ -8,6 +8,37 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <section class="auth-screen" id="authScreen" aria-label="用户认证">
+    <div class="auth-card" id="loginCard">
+      <div class="auth-brand"><span class="auth-brand-mark">BC</span><div><strong>武汉宝车纵剪排刀系统</strong><small>BAOCHE SLITTING OPTIMIZER</small></div></div>
+      <div class="auth-intro"><span>ACCOUNT ACCESS</span><h1>欢迎登录</h1><p>登录后使用纵剪排刀优化工具</p></div>
+      <div class="login-tabs" role="tablist"><button class="active" type="button" data-login-type="username">用户名登录</button><button type="button" data-login-type="phone">手机号登录</button></div>
+      <form id="loginForm" class="auth-form">
+        <label id="loginAccountLabel">用户名<input id="loginAccount" autocomplete="username" placeholder="请输入用户名" required maxlength="32" /></label>
+        <label>密码<input id="loginPassword" type="password" autocomplete="current-password" placeholder="请输入密码" required minlength="6" maxlength="20" /></label>
+        <label class="admin-check"><input id="adminLogin" type="checkbox" /> 以超级管理员身份登录</label>
+        <p class="auth-message" id="loginMessage" role="alert"></p>
+        <button class="auth-primary" type="submit">登录</button>
+      </form>
+      <p class="auth-switch">还没有账号？ <button id="showRegister" type="button">立即注册</button></p>
+      <p class="auth-note">注册账号需经超级管理员审核后启用。</p>
+    </div>
+    <div class="auth-card register-card" id="registerCard" hidden>
+      <div class="auth-brand"><span class="auth-brand-mark">BC</span><div><strong>武汉宝车纵剪排刀系统</strong><small>CREATE AN ACCOUNT</small></div></div>
+      <div class="auth-intro"><span>REGISTRATION</span><h1>申请注册</h1><p>填写完整资料，提交后等待管理员审核</p></div>
+      <form id="registerForm" class="auth-form register-form">
+        <label>用户名<input id="regUsername" required minlength="2" maxlength="10" autocomplete="username" placeholder="2–10 个字符" /><small>必填，长度 2–10 个字符</small></label>
+        <label>姓名<input id="regName" required maxlength="50" autocomplete="name" placeholder="请输入真实姓名" /><small>必填，注册后不可修改</small></label>
+        <label>密码<input id="regPassword" type="password" required minlength="6" maxlength="20" autocomplete="new-password" placeholder="6–20 个字符" /><small>必填，长度 6–20 个字符</small></label>
+        <label>确认密码<input id="regConfirm" type="password" required minlength="6" maxlength="20" autocomplete="new-password" placeholder="请再次输入密码" /></label>
+        <label>手机号<input id="regPhone" type="tel" required inputmode="numeric" pattern="[0-9]{11}" maxlength="11" autocomplete="tel" placeholder="11 位数字" /><small>必填，固定 11 位数字</small></label>
+        <label>邮箱地址<input id="regEmail" type="email" required maxlength="120" autocomplete="email" placeholder="name@example.com" /><small>必填，请填写有效邮箱地址</small></label>
+        <p class="auth-message" id="registerMessage" role="alert"></p>
+        <button class="auth-primary" type="submit">提交注册申请</button>
+      </form>
+      <p class="auth-switch">已有账号？ <button id="showLogin" type="button">返回登录</button></p>
+    </div>
+  </section>
   <main class="app-shell">
     <header class="topbar">
       <div class="company-brand">
@@ -17,7 +48,7 @@
           <span>Wuhan Baoche New Materials Technology Co., Ltd</span>
         </div>
       </div>
-      <div class="system-status"><i></i> 系统就绪</div>
+      <div class="account-actions"><span class="system-status"><i></i> 系统就绪</span><button id="profileOpen" type="button">个人中心</button><button id="logoutButton" type="button">退出登录</button></div>
     </header>
 
     <section class="hero">
@@ -81,6 +112,33 @@
       </section>
     </section>
     <footer><span>武汉宝车工业技术</span><span>BAOCHE · PRECISION IN EVERY CUT</span><span>纵剪工艺优化工具</span></footer>
+  </main>
+  <section class="profile-overlay" id="profileScreen" hidden>
+    <div class="profile-card">
+      <header><div><span>ACCOUNT SETTINGS</span><h2>个人中心</h2></div><button id="profileClose" type="button" aria-label="关闭">×</button></header>
+      <form id="profileForm" class="auth-form">
+        <label>用户名<input id="profileUsername" readonly /></label>
+        <label>姓名<input id="profileName" readonly /></label>
+        <label>手机号<input id="profilePhone" type="tel" required pattern="[0-9]{11}" maxlength="11" /></label>
+        <label>邮箱地址<input id="profileEmail" type="email" required maxlength="120" /></label>
+        <p class="auth-message" id="profileMessage" role="alert"></p>
+        <button class="auth-primary" type="submit">保存个人资料</button>
+      </form>
+      <hr />
+      <form id="passwordForm" class="auth-form">
+        <h3>修改密码</h3>
+        <label>当前密码<input id="oldPassword" type="password" required autocomplete="current-password" /></label>
+        <label>新密码<input id="newPassword" type="password" required minlength="6" maxlength="20" autocomplete="new-password" /><small>6–20 个字符</small></label>
+        <label>确认新密码<input id="newPasswordConfirm" type="password" required minlength="6" maxlength="20" autocomplete="new-password" /></label>
+        <p class="auth-message" id="passwordMessage" role="alert"></p>
+        <button class="auth-primary" type="submit">更新密码</button>
+      </form>
+    </div>
+  </section>
+  <main class="admin-shell" id="adminScreen" hidden>
+    <header class="admin-topbar"><div><span>BAOCHE ADMINISTRATION</span><h1>超级管理员后台</h1></div><div><button id="adminProfileOpen" type="button">个人中心</button><button id="adminRefresh" type="button">刷新列表</button><button class="admin-logout" id="adminLogout" type="button">退出登录</button></div></header>
+    <section class="admin-summary"><article><small>用户总数</small><b id="userTotal">—</b></article><article><small>未启用账号（待审核/已停用）</small><b id="userInactive">—</b></article><article><small>已启用账号</small><b id="userActive">—</b></article></section>
+    <section class="admin-table-card"><div class="admin-table-title"><div><h2>账号与权限管理</h2><p>批准未启用账号即可完成注册审核；可停用普通用户账号。</p></div></div><div class="admin-table-wrap"><table><thead><tr><th>用户名</th><th>姓名</th><th>手机号</th><th>邮箱</th><th>注册时间</th><th>状态</th><th>操作</th></tr></thead><tbody id="adminUsers"></tbody></table></div><p class="admin-message" id="adminMessage" role="status"></p></section>
   </main>
   <script src="app.js"></script>
 </body>

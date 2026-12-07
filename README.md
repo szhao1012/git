@@ -1,16 +1,42 @@
 # 武汉宝车纵剪排刀系统
 
-基于 Python 标准库和 HTML/CSS/JavaScript 的本地纵剪排刀优化工具。系统支持 1–6 种成品规格，按利用宽度从大到小展示前 10 组方案，并提供桌面启动/停止窗口。可输入原卷宽度和卷重，结果会列出各成品规格及边料对应的重量。
+基于 Python、MySQL 和 HTML/CSS/JavaScript 的纵剪排刀优化工具。系统支持 1–6 种成品规格，按利用宽度从大到小展示前 10 组方案，并提供桌面启动/停止窗口。可输入原卷宽度和卷重，结果会列出各成品规格及边料对应的重量。
 
 ## 运行源码
 
-需要安装 Python 3.10 或更高版本，并确保安装了 Tkinter。
+需要安装 Python 3.10 或更高版本，并确保安装了 Tkinter。首次运行先安装依赖并配置数据库：
 
 ```powershell
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
 python server.py
 ```
 
+编辑 `.env` 设置数据库密码及 SSH 私钥路径。`.env` 已加入 Git 忽略规则，不能提交或分享。应用会通过 SSH 隧道连接数据库，不需要把 MySQL 端口暴露到公网。
+
+```dotenv
+DB_PASSWORD=数据库账号密码
+DB_SSH_TUNNEL=1
+DB_SSH_HOST=SSH服务器地址
+DB_SSH_USER=SSH用户名
+DB_SSH_KEY=C:\\Users\\用户名\\.ssh\\私钥文件.pem
+```
+
+程序会在启动时读取 `.env` 并建立 SSH 隧道。若连接数据库失败，请确认私钥可用、数据库密码正确，并检查服务器 SSH 连通性。
+
 启动窗口后点击“启动服务”，本机通过 `http://127.0.0.1:8000` 访问；同一局域网设备通过运行电脑的内网 IP 和端口 8000 访问。关闭服务按钮会停止后台服务并释放端口。
+
+## 登录、注册与权限
+
+- 登录支持用户名或手机号，并可选择“超级管理员登录”。
+- 注册必须填写用户名（2–10 字符）、姓名、密码（6–20 字符）、确认密码、11 位手机号和有效邮箱。新用户以 `is_active=0` 写入，密码保存为 `pbkdf2_sha256$260000$...` 哈希；管理员批准后启用。
+- 个人中心允许修改手机号、邮箱和密码；用户名、姓名只读。
+- 超级管理员由 `is_super=1` 判定，可启用、停用普通账号或删除未启用申请。当前表没有单独的审核状态字段，因此 `is_active=0` 统一显示为“未启用（待审核/已停用）”。
+- 登录会话使用 HttpOnly、SameSite Cookie，服务重启后需要重新登录。登录失败有临时限流。
+
+启动服务后，从 `http://127.0.0.1:8000` 打开登录页。新注册账号需管理员在后台启用后才能登录。更新前端文件或 EXE 后，请重新启动服务；若页面仍显示旧样式，在浏览器按 `Ctrl+F5` 强制刷新。
+
+同一局域网内的其他电脑可访问运行服务电脑的内网 IP（例如 `http://192.168.x.x:8000`）。当前服务使用 HTTP，登录仅建议在可信内网使用；需要跨公网使用时，应配置 HTTPS。
 
 页面的“生产参数”区域输入原卷宽度（mm）、卷重（kg）、规格数量及各成品规格宽度。优化结果按利用宽度由大到小列出前 10 组排刀组合。每条排刀计划下方显示各规格的宽度和对应总重量；边料宽度下方显示边料重量。
 
@@ -31,10 +57,10 @@ python server.py
 
 ## 打包 Windows EXE
 
-安装 PyInstaller 后，在项目根目录运行：
+安装项目依赖和 PyInstaller 后，在项目根目录运行：
 
 ```powershell
-python -m pip install pyinstaller
+python -m pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name "武汉宝车纵剪排刀系统" --add-data "index.html;." --add-data "styles.css;." --add-data "app.js;." --add-data "logo.png;." server.py
 ```
 

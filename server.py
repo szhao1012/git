@@ -3,16 +3,29 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import secrets
 import threading
+import time
 import tkinter as tk
+from http.cookies import SimpleCookie
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import messagebox
 from typing import Any
 
+import auth_service
+from db import close_tunnel, get_connection
+
 ROOT = Path(__file__).resolve().parent
 MAX_VISITS = 1_500_000
+SESSION_TTL = 12 * 60 * 60
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "0").lower() in ("1", "true", "yes")
+sessions: dict[str, tuple[int, float]] = {}
+sessions_lock = threading.Lock()
+login_attempts: dict[str, tuple[int, float]] = {}
+login_attempts_lock = threading.Lock()
 
 
 def optimize_slitting(coil_width: float, widths: list[float]) -> list[dict[str, Any]]:
@@ -85,11 +98,44 @@ class SlittingHandler(SimpleHTTPRequestHandler):
         """GUI 打包模式没有 stderr，禁用控制台访问日志以免请求中断。"""
         return
 
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path == "/api/auth/me":
+            user = self._current_user()
+            if user is None:
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "尚未登录。"})
+            else:
+                self._send_json(HTTPStatus.OK, {"user": user})
+            return
+        if self.path == "/api/admin/users":
+            if not self._require_admin():
+                return
+            try:
+                self._send_json(HTTPStatus.OK, {"users": auth_service.list_users()})
+            except Exception:
+                self._database_error()
+            return
+        super().do_GET()
+
     def do_POST(self) -> None:  # noqa: N802
+        if self.path.startswith("/api/auth/"):
+            self._handle_auth()
+            return
+        if self.path == "/api/profile/update":
+            self._handle_profile_update()
+            return
+        if self.path == "/api/profile/password":
+            self._handle_password_change()
+            return
+        if self.path == "/api/admin/user":
+            self._handle_admin_user()
+            return
         if self.path != "/api/optimize":
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         try:
+            if self._current_user() is None:
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "请先登录后再使用系统。"})
+                return
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 64 * 1024:
                 raise ValueError("请求内容为空或过大。")
@@ -101,12 +147,194 @@ class SlittingHandler(SimpleHTTPRequestHandler):
         except Exception:
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "服务器计算失败，请稍后重试。"})
 
-    def _send_json(self, status: HTTPStatus, data: dict[str, Any]) -> None:
+    def _read_json(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 64 * 1024:
+            raise ValueError("请求内容为空或过大。")
+        data = json.loads(self.rfile.read(length))
+        if not isinstance(data, dict):
+            raise ValueError("请求数据格式不正确。")
+        return data
+
+    def _session_token(self) -> str | None:
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        morsel = cookie.get("baoche_session")
+        return morsel.value if morsel else None
+
+    def _current_user(self) -> dict[str, Any] | None:
+        token = self._session_token()
+        if not token:
+            return None
+        with sessions_lock:
+            session = sessions.get(token)
+            if not session:
+                return None
+            user_id, expires = session
+            if expires <= time.time():
+                sessions.pop(token, None)
+                return None
+        try:
+            user = auth_service.get_user(user_id)
+        except Exception:
+            return None
+        if not user or not user["is_active"]:
+            with sessions_lock:
+                sessions.pop(token, None)
+            return None
+        return user
+
+    def _require_admin(self) -> bool:
+        user = self._current_user()
+        if not user:
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "登录已失效，请重新登录。"})
+            return False
+        if not user["is_super"]:
+            self._send_json(HTTPStatus.FORBIDDEN, {"error": "仅超级管理员可访问此页面。"})
+            return False
+        return True
+
+    def _handle_auth(self) -> None:
+        try:
+            data = self._read_json()
+            if self.path == "/api/auth/register":
+                error = auth_service.register(data)
+                if error:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": error})
+                else:
+                    self._send_json(HTTPStatus.CREATED, {"message": "注册申请已提交，请等待管理员审核。"})
+                return
+            if self.path == "/api/auth/logout":
+                token = self._session_token()
+                if token:
+                    with sessions_lock:
+                        sessions.pop(token, None)
+                self._send_json(HTTPStatus.OK, {"message": "已退出登录。"}, clear_cookie=True)
+                return
+            if self.path != "/api/auth/login":
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "接口不存在。"})
+                return
+            account = str(data.get("account", "")).strip()
+            password = str(data.get("password", ""))
+            if not account or not password:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "请输入账号和密码。"})
+                return
+            throttle_key = f"{self.client_address[0]}:{account.casefold()}"
+            now = time.time()
+            with login_attempts_lock:
+                attempts, blocked_until = login_attempts.get(throttle_key, (0, 0.0))
+                if blocked_until > now:
+                    self._send_json(HTTPStatus.TOO_MANY_REQUESTS, {"error": "尝试次数过多，请 5 分钟后重试。"})
+                    return
+                if blocked_until:
+                    attempts, blocked_until = 0, 0.0
+                    login_attempts[throttle_key] = (attempts, blocked_until)
+            user, error = auth_service.login(
+                account, password, str(data.get("login_type", "username")), bool(data.get("admin_login"))
+            )
+            if error:
+                with login_attempts_lock:
+                    attempts += 1
+                    login_attempts[throttle_key] = (attempts, now + 300 if attempts >= 8 else 0.0)
+                self._send_json(HTTPStatus.UNAUTHORIZED, {"error": error})
+                return
+            with login_attempts_lock:
+                login_attempts.pop(throttle_key, None)
+            token = secrets.token_urlsafe(32)
+            with sessions_lock:
+                sessions[token] = (user["id"], time.time() + SESSION_TTL)
+            self._send_json(HTTPStatus.OK, {"user": user}, session_token=token)
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except Exception:
+            self._database_error()
+
+    def _handle_profile_update(self) -> None:
+        user = self._current_user()
+        if not user:
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "请先登录。"})
+            return
+        try:
+            data = self._read_json()
+            error = auth_service.update_profile(user["id"], str(data.get("phone", "")), str(data.get("email", "")))
+            if error:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": error})
+                return
+            self._send_json(HTTPStatus.OK, {"user": auth_service.get_user(user["id"])})
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except Exception:
+            self._database_error()
+
+    def _handle_password_change(self) -> None:
+        user = self._current_user()
+        if not user:
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "请先登录。"})
+            return
+        try:
+            data = self._read_json()
+            if data.get("new_password") != data.get("confirm_password"):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "两次输入的新密码不一致。"})
+                return
+            error = auth_service.change_password(
+                user["id"], str(data.get("old_password", "")), str(data.get("new_password", ""))
+            )
+            if error:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": error})
+                return
+            token = self._session_token()
+            if token:
+                with sessions_lock:
+                    sessions.pop(token, None)
+            self._send_json(HTTPStatus.OK, {"message": "密码已更新，请重新登录。"}, clear_cookie=True)
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except Exception:
+            self._database_error()
+
+    def _handle_admin_user(self) -> None:
+        if not self._require_admin():
+            return
+        try:
+            data = self._read_json()
+            target_id = int(data.get("id", 0))
+            action = data.get("action")
+            if target_id <= 0:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "用户编号无效。"})
+                return
+            if action == "activate":
+                error = auth_service.set_active(self._current_user()["id"], target_id, True)
+            elif action == "deactivate":
+                error = auth_service.set_active(self._current_user()["id"], target_id, False)
+            elif action == "reject":
+                error = auth_service.delete_inactive_user(target_id)
+            else:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "未知的用户管理操作。"})
+                return
+            if error:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": error})
+            else:
+                self._send_json(HTTPStatus.OK, {"message": "用户状态已更新。"})
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except Exception:
+            self._database_error()
+
+    def _database_error(self) -> None:
+        self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+            "error": "数据库暂时不可用。请确认 .env 配置和 SSH 隧道/私钥后重试。"
+        })
+
+    def _send_json(self, status: HTTPStatus, data: dict[str, Any], session_token: str | None = None, clear_cookie: bool = False) -> None:
         encoded = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(encoded)))
         self.send_header("Cache-Control", "no-store")
+        if session_token:
+            secure = "; Secure" if COOKIE_SECURE else ""
+            self.send_header("Set-Cookie", f"baoche_session={session_token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_TTL}{secure}")
+        elif clear_cookie:
+            self.send_header("Set-Cookie", "baoche_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")
         self.end_headers()
         self.wfile.write(encoded)
 
@@ -114,7 +342,8 @@ class SlittingHandler(SimpleHTTPRequestHandler):
 class SlittingHTTPServer(ThreadingHTTPServer):
     """在停止时同时结束仍在处理请求的后台线程。"""
 
-    daemon_threads = True
+    daemon_threads = False
+    block_on_close = True
     allow_reuse_address = True
 
 
@@ -153,6 +382,7 @@ class ServiceController:
         server.server_close()
         if thread is not None and thread.is_alive():
             thread.join(timeout=3)
+        close_tunnel()
         self.server = None
         self.thread = None
 
